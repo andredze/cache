@@ -219,49 +219,35 @@ MultiLvlCache<PageT, KeyT>::MultiLvlCache (
 //--------------------------------------------------------------------------------
 
 template <typename PageT, typename KeyT>
-bool MultiLvlCache<PageT, KeyT>::Hit (const KeyT& key)
+bool MultiLvlCache<PageT, KeyT>::Hit(const KeyT& key)
 {
-#if 0 
-    int hit_level = -1;
+    auto hit_level = algorithms_.begin();
+    while (hit_level != algorithms_.end() && !hit_level->Contains(key)) {
+        ++hit_level;
+    }
 
-    std::size_t algorithms_size = algorithms_.size ();
+    const bool hit = hit_level != algorithms_.end();
+    if (hit && hit_level == algorithms_.begin()) {
+        return hit_level->Hit(key);
+    }
 
-    for (std::size_t i = 0; i != algorithms_size; ++i) {
-        Algorithm& algorithm = algorithms_[i];
+    std::optional<Victim> pending;
+    if (hit) {
+        pending.emplace(key, hit_level->Extract(key).value());
+    } else {
+        pending.emplace(key, get_slow_page_(key));
+    }
 
-        if (algorithms_[i].Contains (key)) {
-            hit_level = i;
+    for (auto& level : algorithms_) {
+        auto evicted = level.Insert(pending->first, std::move(pending->second));
+        if (!evicted) {
+            break;
         }
+
+        pending.emplace(std::move(*evicted));
     }
 
-    if (hit_level == -1) {
-        PageT page = get_slow_page_ (key);
-
-        KeyT& victim_key = key;
-
-        for (int i = 0; i < algorithms_.size (); i++) {
-            Victim victim = algorithms_[i].Insert (victim_key, page);
-            victim_key = victim.first ();
-            page = victim.second ();
-        }
-
-        return false;
-    }
-
-    PageT page = algorithms_[hit_level].GetPage (key);
-
-    KeyT victim_key = key;
-
-    algorithms_[hit_level].Extract (key);
-    for (int i; i < hit_level; i++) {
-        Victim victim = algorithms_[i].Insert (key, page);
-        victim_key = victim.first ();
-        page = victim.second ();
-    }
-
-    return true;
-#endif 
-    throw std::logic_error("MultiLvlCache::Hit is not implemented");
+    return hit;
 }
 
 //--------------------------------------------------------------------------------
